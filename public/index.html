@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Магазин</title>
+<style>
+body{font-family:sans-serif;max-width:1000px;margin:20px auto;padding:0 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.card{border:1px solid #ddd;padding:10px;border-radius:6px}
+button{padding:6px 12px;cursor:pointer}
+input,select{padding:6px;margin:4px 0}
+</style></head><body>
+
+<header>
+  <b>ElectroShop</b> |
+  <span id="me"></span>
+  <a href="#" onclick="show('cart')">Корзина</a>
+  <a href="#" onclick="show('admin')">Админ</a>
+</header>
+
+<!-- Каталог -->
+<div id="catalog">
+  <h2>Каталог</h2>
+  <select id="cat" onchange="loadProducts()"><option value="">Все</option></select>
+  <div id="products" class="grid"></div>
+</div>
+
+<!-- Корзина -->
+<div id="cart" style="display:none">
+  <h2>Корзина</h2>
+  <div id="cart-list"></div>
+  <button onclick="checkout()">Оформить</button>
+  <p id="cart-msg"></p>
+</div>
+
+<!-- Админ -->
+<div id="admin" style="display:none">
+  <h2>Заказы</h2>
+  <div id="orders"></div>
+</div>
+
+<!-- Вход -->
+<div id="login" style="display:none">
+  <h2>Вход / Регистрация</h2>
+  <input id="e" placeholder="Email"><br>
+  <input id="p" type="password" placeholder="Пароль"><br>
+  <button onclick="login()">Войти</button>
+  <button onclick="reg()">Регистрация</button>
+  <p id="lmsg"></p>
+</div>
+
+<script>
+async function api(url, opt={}) {
+  const r = await fetch(url, {
+    headers: {'Content-Type':'application/json'},
+    ...opt, body: opt.body ? JSON.stringify(opt.body) : undefined
+  });
+  return r.json();
+}
+
+function show(id) {
+  ['catalog','cart','admin','login'].forEach(x =>
+    document.getElementById(x).style.display = x===id ? 'block':'none');
+  if (id==='cart') loadCart();
+  if (id==='admin') loadOrders();
+}
+
+async function loadProducts() {
+  const cat = document.getElementById('cat').value;
+  const list = await api('/api/products');
+  document.getElementById('products').innerHTML = list
+    .filter(p => !cat || p.category_id==cat)
+    .map(p => `<div class="card">
+      <img src="${p.image||''}" width="100%">
+      <h4>${p.name}</h4>
+      <p>${Number(p.price).toLocaleString('ru')} ₽</p>
+      <p>${p.stock} шт</p>
+      <button onclick="addCart(${p.id})">В корзину</button>
+    </div>`).join('');
+}
+
+async function loadCats() {
+  const cats = await api('/api/categories');
+  document.getElementById('cat').innerHTML =
+    '<option value="">Все</option>' +
+    cats.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+}
+
+async function addCart(id) {
+  const r = await api('/api/cart', {method:'POST', body:{product_id:id, quantity:1}});
+  if (r.error) { show('login'); return; }
+  alert('Добавлено');
+}
+
+async function loadCart() {
+  const items = await api('/api/cart');
+  if (items.error) { show('login'); return; }
+  document.getElementById('cart-list').innerHTML = items.map(i =>
+    `<p>${i.name} × ${i.quantity} = ${Number(i.price*i.quantity).toLocaleString('ru')} ₽
+     <button onclick="removeCart(${i.product_id})">✕</button></p>`).join('')
+    || '<p>Пусто</p>';
+}
+
+async function removeCart(id) {
+  await api('/api/cart/'+id, {method:'DELETE'});
+  loadCart();
+}
+
+async function checkout() {
+  const r = await api('/api/checkout', {method:'POST'});
+  document.getElementById('cart-msg').textContent =
+    r.error ? r.error : 'Заказ создан #' + r.orderId;
+  loadCart();
+}
+
+async function loadOrders() {
+  const list = await api('/api/admin/orders');
+  if (list.error) { show('login'); return; }
+  document.getElementById('orders').innerHTML = list.map(o =>
+    `<p>#${o.id} ${o.email} — ${o.total} ₽ —
+     <select onchange="setStatus(${o.id}, this.value)">
+       ${['new','paid','shipped','delivered','cancelled']
+         .map(s => `<option ${s===o.status?'selected':''}>${s}</option>`).join('')}
+     </select></p>`).join('');
+}
+
+async function setStatus(id, status) {
+  await api('/api/admin/orders/'+id, {method:'PATCH', body:{status}});
+}
+
+async function login() {
+  const r = await api('/api/login', {method:'POST',
+    body:{email:e.value, password:p.value}});
+  document.getElementById('lmsg').textContent = r.error || 'OK';
+  if (!r.error) { me(); show('catalog'); }
+}
+
+async function reg() {
+  const r = await api('/api/register', {method:'POST',
+    body:{email:e.value, password:p.value}});
+  document.getElementById('lmsg').textContent = r.error || 'Готово';
+}
+
+async function me() {
+  const m = await api('/api/me');
+  document.getElementById('me').innerHTML = m.uid
+    ? `Вы вошли (${m.role}) <a href="#" onclick="logout()">выйти</a>`
+    : `<a href="#" onclick="show('login')">войти</a>`;
+}
+
+async function logout() {
+  await api('/api/logout', {method:'POST'});
+  me();
+}
+
+loadCats();
+loadProducts();
+me();
+</script>
+</body></html>
